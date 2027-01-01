@@ -15,6 +15,13 @@ original after making any corrections.
 The default clearance is 3 mm. Set `--margin_mm 0` to find only text
 extending beyond an edge. An exact match to the requested clearance passes.
 
+For example, a footer crossing the left cut and a job label printed entirely
+in the waste area outside the TrimBox are both flagged at a zero margin.
+The red boxes and negative clearances indicate text beyond the blue cut
+line, not necessarily a design mistake. Correct the footer if it must
+survive trimming; leave an intentional printer label in the waste area
+after confirming it with the printer.
+
 ## Read the report
 
 In `review/brochure.report.json`, start with `pages_with_issues`. Page

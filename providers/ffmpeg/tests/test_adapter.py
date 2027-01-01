@@ -35,6 +35,8 @@ from test_mono_compatibility import MonoCompatibilityTests  # noqa: E402,F401
 import areas  # noqa: E402
 import camera  # noqa: E402
 import adapter  # noqa: E402
+import animatic  # noqa: E402
+import sound_mix  # noqa: E402
 import speed_ramp  # noqa: E402
 import camera_move  # noqa: E402
 import slideshow  # noqa: E402
@@ -1111,6 +1113,15 @@ class FFmpegAdapterTests(unittest.TestCase):
         self.assertEqual(data["cuts_seconds"], [0.6])
         self.assertAlmostEqual(data["audio"]["onset_peaks_seconds"][0], 0.27, delta=0.06)
         self.assertTrue(all(level is None or level < -65 for level in data["audio"]["energy_dbfs"][14:]))
+
+    def test_apply_blueprint_reads_one_saved_by_windows_programs(self):
+        clip = self.make_edit_clip("clip", "color=black:s=96x64:r=10:d=1")
+        blueprint, data = self.extract_edit(clip)
+        for encoding in ("utf-8-sig", "utf-16"):
+            with self.subTest(encoding=encoding):
+                with open(blueprint["path"], "w", encoding=encoding) as f:
+                    json.dump(data, f)
+                self.assertIn("result", self.apply_edit(clip, blueprint))
 
     def test_apply_blueprint_retimes_a_single_silent_clip_at_fractional_rate(self):
         reference = self.make_edit_clip(
@@ -2751,7 +2762,7 @@ class FFmpegAdapterTests(unittest.TestCase):
         subprocess.run([FFMPEG, "-y", "-f", "lavfi", "-i", shot.format("red", 40), "-f", "lavfi", "-i",
                         shot.format("blue", 260), "-f", "lavfi", "-i", "color=green:s=320x180:r=10:d=1",
                         "-filter_complex", "concat=n=3", "-pix_fmt", "yuv420p", clip], check=True, capture_output=True)
-        with open(faces, "w", encoding="utf-8") as f:
+        with open(faces, "w", encoding="utf-16") as f:      # as PowerShell saves it
             json.dump({"width": 320, "height": 180, "duration": 3.0, "faces": [
                 {"boxes": [[n / 10, 40 / 320, 80 / 180, 20 / 320, 20 / 180] for n in range(10)]},
                 {"boxes": [[1 + n / 10, 260 / 320, 80 / 180, 20 / 320, 20 / 180] for n in range(10)]}]}, f)
@@ -4163,6 +4174,25 @@ class FFmpegAdapterTests(unittest.TestCase):
         audio = self.invoke("audio.synthesize.tone@1", "spec", spec)["result"]["outputs"]["audio"]
         self.assertAlmostEqual(audio["props"]["duration"], 0.5, delta=0.05)
 
+    def test_json_saved_by_windows_programs_is_read(self):
+        def spec(path):
+            return self.invoke("audio.synthesize.tone@1", "spec", path)["result"]["outputs"]["audio"]["props"]
+
+        path = os.path.join(self.tmp, "saved.json")
+        for read, data in (
+                (spec, {"duration": 0.5}),
+                (slideshow.read_beats, {"beats_sec": [0.5, 1]}),
+                (animatic.read_shots, [{"seconds": 3, "dialogue": "Caf\u00e9"}]),
+                (adapter._area_tracks, {"areas": [{"boxes": [[0, 0.1, 0.2, 0.3, 0.4]]}]}),
+                (lambda path: adapter._transcript_words(path, 1), {"segments": [{"words": [{"text": "Caf\u00e9", "start": 0, "end": 1}]}]}),
+                (sound_mix.read_blueprint, {"kind": "sound-blueprint", "loudness": {"lufs": -14}, "spectrum": {"low_db": -20}})):
+            found = []
+            for encoding in ("utf-8", "utf-8-sig", "utf-16"):
+                with open(path, "w", encoding=encoding) as f:
+                    json.dump(data, f, ensure_ascii=False)
+                found.append(read(path))
+            self.assertEqual(found, found[:1] * 3)
+
     def test_limit_keeps_the_sound_in_time(self):
         beep = os.path.join(self.tmp, "peak.wav")
         subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
@@ -4735,6 +4765,15 @@ class ColorLookTests(unittest.TestCase):
         after = self.chroma(reply["result"]["outputs"]["video"]["path"])
         want = self.chroma(self.reference_color)
         self.assertLess(self.distance(after, want), self.distance(self.chroma(self.neutral), want))
+
+    def test_a_look_saved_by_windows_programs_is_read(self):
+        _, _, data, _ = self.blueprint(self.reference_color)
+        path, found = os.path.join(self.tmp, "look.json"), []
+        for encoding in ("utf-8", "utf-8-sig", "utf-16"):
+            with open(path, "w", encoding=encoding) as f:
+                json.dump(data, f)
+            found.append(adapter._read_look_blueprint(path))
+        self.assertEqual(found, found[:1] * 3)
 
     def test_zero_strength_keeps_the_target_colors(self):
         reply = self.call("video.color.match-look@1", {"video": self.neutral, "reference": self.reference_color},

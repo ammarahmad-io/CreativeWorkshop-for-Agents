@@ -663,7 +663,7 @@ def audio_analyze_waveform(inp, s, out_dir):
 def _transcript_words(path, length):
     """The words of a transcript as (text, start, end). It must belong to this recording."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
+        with open(path, "rb") as f:
             data = json.load(f)
         words = [(word["text"], word["start"], word["end"]) for part in data["segments"] for word in part["words"]]
         for text, start, end in words:
@@ -1027,7 +1027,7 @@ def audio_restore_denoise(inp, s, out_dir):
 
 
 def audio_synthesize_tone(spec_path, s, out_dir):
-    with open(spec_path, encoding="utf-8-sig") as f:
+    with open(spec_path, "rb") as f:
         overrides = json.load(f)
     if not isinstance(overrides, dict):
         raise ValueError("tone spec must be a JSON object")
@@ -1280,7 +1280,7 @@ def _edit_shot_filters(index, video_input, audio_input, info, trim, start, end, 
 
 def video_timeline_apply_edit_blueprint(inp, s, out_dir, blueprint):
     try:
-        with open(blueprint, encoding="utf-8") as stream:
+        with open(blueprint, "rb") as stream:
             data = json.load(stream)
     except (OSError, ValueError) as exc:
         raise Stop("video.invalid-blueprint", "The edit blueprint could not be read as JSON",
@@ -1734,7 +1734,7 @@ def _run_with_pictures(args, pictures, out_dir, coverage, offset, ticks):
 def _area_tracks(path):
     """Each row is time, x, y, width, height. Partially visible boxes may extend over an edge."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
+        with open(path, "rb") as f:
             data = json.load(f)
         areas = data["faces"] + data.get("brief", []) if "faces" in data else data["areas"]
         tracks = []
@@ -3046,7 +3046,7 @@ def _first_picture(inp):
 def _follow(inp, faces, look, tw, th, out, out_dir):
     """Crop around the faces shot by shot; shots that cannot be framed show the whole picture over blur."""
     try:
-        with open(faces or "", encoding="utf-8") as f:
+        with open(faces or "", "rb") as f:
             seen = json.load(f)
         tracks = [face["boxes"] for face in seen["faces"]]
         duration = float(seen["duration"])
@@ -5102,7 +5102,7 @@ def _read_look_blueprint(path):
                 raise ValueError("the ZIP has no color-look.json")
             data = json.loads(zf.read(names[0]).decode("utf-8"))
     else:
-        with open(path, encoding="utf-8") as stream:
+        with open(path, "rb") as stream:
             data = json.load(stream)
     if not isinstance(data, dict) or data.get("kind") != "color-look-blueprint":
         raise ValueError("not a color look blueprint")
