@@ -53,8 +53,15 @@ and an area above the limit of 50%.
 This is a rendered estimate of the displayed crop and rotation, excluding
 annotations. Fine marks may need higher sampling resolution (36 to 300 dpi,
 default 144). Lower it for sheets above 16 million pixels or 16,000 pixels
-on either axis. Press profiles, overprinting and spot inks may produce
-different plate values. Use the original PDF for printing.
+on either axis. Each rendered CMYK channel is an 8-bit sample (0 to 255),
+so coverage close to the limit can differ from the nominal PDF ink values.
+For example, a solid fill of 78% cyan, 69% magenta, 67% yellow and 87% black
+totals 301% in the PDF, but the pinned renderer measures 299.61% at 72 dpi.
+It is highlighted at a 299% limit, not at 300%. Higher dpi samples more
+detail, not more levels per channel. For borderline values, use a print
+preflight that measures actual separations. Press profiles, overprinting
+and spot inks may produce different plate values. Use the original PDF
+for printing.
 
 # Add cut marks for printing
 
