@@ -23,9 +23,12 @@ role is resolved through the PDF 1.x RoleMap.
 could be completed; neither is a conformance verdict. An untagged PDF, role or
 tree cycle, unknown custom role, namespace-specific role, malformed object, or
 traversal limit is reported as incomplete rather than implying all content passed.
-Hidden or non-viewable widgets are counted separately. A missing form label
-means the terminal field has no nonempty TU tooltip; no field values are
-included in the report. XFA forms are not inspected.
+Widgets hidden or marked non-viewable by annotation flags are counted separately.
+Widgets with a valid numeric rectangle of zero width or height are not audited;
+reversed corners with nonzero area still count as visible, even for empty fields.
+A missing or malformed rectangle does not suppress a label check. A missing
+form label means the terminal field has no nonempty TU tooltip; no field values
+are included in the report. XFA forms are not inspected.
 
 Recreate the fixture and a version with the four checked omissions corrected
 using the provider environment:

@@ -441,6 +441,42 @@ class QpdfTests(unittest.TestCase):
         self.assertIn({"code": "missing_form_label", "page": 1, "annotation": 4}, result["findings"])
         self.assertIn({"code": "invalid_widget_flags", "page": 1, "annotation": 5}, result["findings"])
 
+    def test_accessibility_report_skips_zero_area_widgets(self):
+        def change(pdf):
+            field = pdf.Root.AcroForm.Fields[0]
+            field.TU = pikepdf.String("Contact name")
+            for name, kind, rect in (
+                ("point", pikepdf.Name.Sig, [0, 0, 0, 0]),
+                ("zero-width", pikepdf.Name.Tx, [10.5, 20, 10.5, 52]),
+                ("zero-height", pikepdf.Name.Tx, [10, 20.25, 25, 20.25]),
+                ("reversed", pikepdf.Name.Tx, [25, 52, 15, 20]),
+                ("blank-visible", pikepdf.Name.Tx, [15, 20, 25, 52]),
+                ("missing-rect", pikepdf.Name.Tx, None),
+                ("malformed-rect", pikepdf.Name.Tx, [0, 0, pikepdf.String("0"), 0]),
+                ("short-rect", pikepdf.Name.Tx, [0, 0, 0]),
+                ("boolean-rect", pikepdf.Name.Tx, [False, 0, 0, 0]),
+            ):
+                widget = pdf.make_indirect(pikepdf.Dictionary(
+                    Type=pikepdf.Name.Annot, Subtype=pikepdf.Name.Widget,
+                    FT=kind, T=pikepdf.String(name), F=4))
+                if rect is not None:
+                    widget.Rect = pikepdf.Array(rect)
+                pdf.Root.AcroForm.Fields.append(widget)
+                pdf.pages[0].obj.Annots.append(widget)
+
+        path = self.audit_variant(change)
+        with open(path, "rb") as original:
+            before = hashlib.sha256(original.read()).digest()
+        result = self.audit(path)
+        self.assertEqual(result["forms"], {"widgets_checked": 7, "hidden_widgets_skipped": 0,
+                                           "missing_labels": 6, "complete": True})
+        self.assertEqual([f for f in result["findings"] if f["code"] == "missing_form_label"],
+                         [{"code": "missing_form_label", "page": 1, "annotation": n}
+                          for n in (5, 6, 7, 8, 9, 10)])
+        self.assertEqual(result, self.audit(path))
+        with open(path, "rb") as original:
+            self.assertEqual(hashlib.sha256(original.read()).digest(), before)
+
     def test_accessibility_report_handles_malformed_metadata_and_unchecked_namespaces(self):
         def change(pdf):
             pdf.Root.Metadata = pdf.make_stream(b"not XML", Type=pikepdf.Name.Metadata, Subtype=pikepdf.Name.XML)

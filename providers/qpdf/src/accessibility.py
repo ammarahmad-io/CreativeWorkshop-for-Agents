@@ -1,4 +1,6 @@
 """Read-only structural accessibility checks, not PDF/UA validation."""
+from decimal import Decimal
+
 import pikepdf
 
 
@@ -192,6 +194,14 @@ def _forms(pdf, findings):
                 continue
             if flags & (1 | 2 | 32):  # Invisible, Hidden, NoView
                 result["hidden_widgets_skipped"] += 1
+                continue
+            # A point or line rectangle has no visible area. Reversed corners
+            # still describe a rectangle; missing or malformed geometry keeps
+            # the existing conservative label check.
+            rect = widget.get("/Rect")
+            if (isinstance(rect, pikepdf.Array) and len(rect) == 4
+                    and all(type(coordinate) in (int, Decimal) for coordinate in rect)
+                    and (rect[0] == rect[2] or rect[1] == rect[3])):
                 continue
             result["widgets_checked"] += 1
             # A terminal field can be merged with the widget or stored in its
