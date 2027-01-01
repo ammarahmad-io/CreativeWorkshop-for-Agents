@@ -31,6 +31,31 @@ These checks cover page geometry, font resources and image placement.
 Inspect the artwork at the trim edges separately. A bleed box alone cannot
 show whether the ink reaches it. The report does not certify PDF/X compliance.
 
+## Find areas above a printer's ink limit
+
+```sh
+bin/cw run document.pdf.ink-coverage brochure.pdf --limit_percent 300 --dpi 144 -o review/
+```
+
+Open the PDF in `review/` to locate the pink areas on a grayscale copy of each
+page. The JSON report lists the one-based `pages_over_limit`. For each page,
+`peak_percent` is the highest combined cyan, magenta, yellow and black coverage
+at one pixel. `area_over_limit_percent` is the percentage of the visible page
+above the limit, including the paper in the page area. The report also gives the
+exact pixel counts. A flagged page is a successful result.
+
+Use the limit your printer provides, from 1 to 400 percent (default 300).
+At 300%, a solid patch of 100% cyan, magenta and yellow with no black is on
+the limit and stays clear. Adding 100% black brings that patch to 400%.
+If it covers half an otherwise blank page, the report shows a peak of 400%
+and an area above the limit of 50%.
+
+This is a rendered estimate of the displayed crop and rotation, excluding
+annotations. Fine marks may need higher sampling resolution (36 to 300 dpi,
+default 144). Lower it for sheets above 16 million pixels or 16,000 pixels
+on either axis. Press profiles, overprinting and spot inks may produce
+different plate values. Use the original PDF for printing.
+
 # Add cut marks for printing
 
 ```sh

@@ -934,6 +934,121 @@ class PyMuPdfTests(AdapterTestCase):
             self.assertIn("document.pdf.decrypt", reply["error"]["message"])
 
 
+class InkCoverageTests(AdapterTestCase):
+    def request(self, path, **settings):
+        return {"method": "invoke", "params": {
+            "capability": "document.pdf.ink-coverage@1", "settings": settings,
+            "inputs": {"document": {"path": path}}, "output_dir": tempfile.mkdtemp(dir=self.tmp)}}
+
+    def sample(self):
+        path = os.path.join(self.tmp, "swatches.pdf")
+        with fitz.open() as doc:
+            page = doc.new_page(width=192, height=256)
+            page.draw_rect((0, 0, 96, 256), color=None, fill=(1, 1, 1, 1))
+            page.draw_rect((96, 0, 192, 256), color=None, fill=(1, 1, 1, 0))
+            page = doc.new_page(width=192, height=256)
+            page.draw_rect(page.rect, color=None, fill=(0, 0, 0, 1))
+            doc.new_page(width=192, height=256)
+            doc.save(path)
+        return path
+
+    def check(self, path, **settings):
+        reply = self.call(self.request(path, **settings))[0]
+        self.assertIn("result", reply, reply)
+        outputs = reply["result"]["outputs"]
+        self.assertEqual(set(outputs), {"document", "report"})
+        preview, report = outputs["document"], outputs["report"]
+        self.assertEqual((preview["format"], report["format"]), ("pdf", "json"))
+        with open(report["path"], encoding="utf-8") as stream:
+            data = json.load(stream)
+        self.assertEqual(preview["props"]["pages"], len(data["pages"]))
+        self.assertEqual(report["props"]["pages_over_limit"], len(data["pages_over_limit"]))
+        return preview["path"], data
+
+    def test_counts_total_ink_across_strips_and_keeps_exact_limit_clear(self):
+        preview, report = self.check(self.sample())
+        self.assertEqual((report["limit_percent"], report["dpi"], report["pages_over_limit"]), (300, 144, [1]))
+        first, black, blank = report["pages"]
+        self.assertEqual([p["peak_percent"] for p in report["pages"]], [400, 100, 0])
+        self.assertEqual(first["sampled_pixels"], 384 * 512)
+        self.assertEqual(first["pixels_over_limit"], 192 * 512)
+        self.assertEqual(first["area_over_limit_percent"], 50)
+        self.assertEqual((black["pixels_over_limit"], blank["pixels_over_limit"]), (0, 0))
+        with fitz.open(preview) as pdf:
+            self.assertEqual(len(pdf), 3)
+            self.assertIn("OVER LIMIT", pdf[0].get_text())
+            self.assertIn("WITHIN LIMIT", pdf[1].get_text())
+            pix = fitz.Pixmap(pdf, pdf[0].get_images()[0][0])
+            self.assertEqual(pix.pixel(90, 500), (229, 43, 99))
+            self.assertEqual(pix.pixel(300, 500), (0, 0, 0))
+
+    def test_one_pixel_just_over_the_limit_is_not_rounded_away(self):
+        path = os.path.join(self.tmp, "dot.pdf")
+        with fitz.open() as doc:
+            page = doc.new_page(width=150, height=120)
+            page.draw_rect((0, 10, 1, 11), color=None, fill=(1, 1, 1, 1 / 255))
+            doc.save(path)
+        preview, report = self.check(path, dpi=72)
+        self.assertEqual(report["pages"][0]["pixels_over_limit"], 1)
+        self.assertEqual(report["pages"][0]["peak_percent"], 300.39)
+        with fitz.open(preview) as pdf:
+            self.assertIn("<0.01%", pdf[0].get_text())
+
+    def test_crop_rotation_and_annotation_exclusion(self):
+        path = os.path.join(self.tmp, "crop.pdf")
+        with fitz.open() as doc:
+            page = doc.new_page(width=300, height=200)
+            page.draw_rect((0, 0, 150, 200), color=None, fill=(1, 1, 0, 0))
+            page.set_cropbox(fitz.Rect(100, 0, 300, 200))
+            note = page.add_rect_annot((110, 20, 170, 120))
+            note.set_colors(fill=(1, 1, 1, 1))
+            note.update()
+            page.set_rotation(90)
+            doc.save(path)
+        preview, report = self.check(path, limit_percent=150, dpi=72)
+        self.assertEqual(report["pages"][0]["area_over_limit_percent"], 25)
+        self.assertEqual(report["pages"][0]["peak_percent"], 200)
+        with fitz.open(preview) as pdf:
+            pix = fitz.Pixmap(pdf, pdf[0].get_images()[0][0])
+            self.assertEqual((pix.width, pix.height), (200, 200))
+            self.assertEqual(pix.pixel(100, 25), (229, 43, 99))
+            self.assertEqual(pix.pixel(100, 75), (255, 255, 255))
+
+    def test_repeatable_outputs_and_unchanged_input(self):
+        path = self.sample()
+
+        def read(name):
+            with open(name, "rb") as stream:
+                return stream.read()
+
+        before = read(path)
+        first, second = self.call(*(self.request(path, limit_percent=400, dpi=36) for _ in range(2)))
+        for port in ("document", "report"):
+            a, b = (result["result"]["outputs"][port] for result in (first, second))
+            self.assertEqual(read(a["path"]), read(b["path"]))
+            self.assertEqual(a["props"]["pages_over_limit"], 0)
+        self.assertEqual(read(path), before)
+
+    def test_invalid_settings_locked_inputs_and_excessive_resolution(self):
+        path = self.sample()
+        locked, huge, image = [os.path.join(self.tmp, name) for name in ("locked.pdf", "huge.pdf", "photo.png")]
+        with fitz.open() as doc:
+            doc.new_page(width=5000, height=5000)
+            doc.save(huge)
+            doc.save(locked, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="read", owner_pw="own")
+        Image.new("RGB", (2, 2)).save(image)
+        cases = [(self.request(path, **{key: value}), key) for key, value in (
+            ("dpi", True), ("dpi", 35), ("dpi", 301), ("limit_percent", 0),
+            ("limit_percent", 401), ("limit_percent", 250.5))]
+        cases.extend([(self.request(locked), "document.pdf.decrypt"), (self.request(huge), "lower the dpi"),
+                      (self.request(image), "PDF")])
+        replies = self.call(*(request for request, _ in cases))
+        self.assertEqual(len(replies), len(cases))
+        for reply, (request, expected) in zip(replies, cases):
+            self.assertIn(expected, reply["error"]["message"])
+            self.assertEqual(os.listdir(request["params"]["output_dir"]), [])
+
+
 class PreflightTests(AdapterTestCase):
     def request(self, path, **settings):
         return {"method": "invoke", "params": {
